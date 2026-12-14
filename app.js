@@ -69,7 +69,7 @@ const nav=anaBox;
 const bannerEl=document.createElement('div');bannerEl.id='ana-banner';bannerEl.style.cssText='display:none;padding:10px 12px;border:1px solid #c0392b;color:#c0392b;border-radius:6px;margin:10px 0;white-space:pre-wrap';
 const verEl=text('p','분석 모듈 버전 '+BUILD+' · 자료를 불러오면 model.py·worker.js 버전을 확인합니다.');verEl.id='ana-ver';
 const tabBar=document.createElement('div');tabBar.id='ana-tabs';tabBar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:12px 0';
-anaBox.append(text('h2','추가 분석 (3~10)'),verEl,bannerEl,tabBar);
+anaBox.append(text('h2','추가 분석 (3~11)'),verEl,bannerEl,tabBar);
 function banner(msg){bannerEl.style.display=msg?'block':'none';bannerEl.textContent=msg||'';}
 function checkVersions(info){const bad=[];if(info.build!==BUILD)bad.push('model.py');if(info.workerBuild!==BUILD)bad.push('worker.js');
  if(bad.length){banner('⚠ '+bad.join(', ')+' 파일이 app.js와 다른(옛) 버전입니다.\nGitHub 저장소 맨 위(최상위)에 최신 파일을 업로드하고 Commit changes를 누른 뒤, 1~2분 후 Ctrl+Shift+R로 새로고침하세요.\n(app.js 버전 '+BUILD+', model.py '+(info.build||'옛 버전')+', worker.js '+(info.workerBuild||'옛 버전')+')');verEl.textContent='버전 불일치: app.js '+BUILD+' / model.py '+(info.build||'옛 버전')+' / worker.js '+(info.workerBuild||'옛 버전');}
@@ -227,7 +227,7 @@ function renderPubResult(){
  if(hasW){const mxW=Math.max(...rows.map(r=>r.per.compensation),1);out.push(text('h3','예산 1조원당 임금(피용자보수)유발액 (백만원)'),...rows.map(r=>barRow(r.code+' '+r.name,r.per.compensation,mxW,'백만원')));}
  const bv=[...rows].sort((a,b)=>b.per.valueAdded-a.per.valueAdded)[0],bi=[...rows].sort((a,b)=>a.per.imports-b.per.imports)[0];
  out.push(text('p','1조원당 부가가치유발액이 가장 큰 사업은 '+bv.name+'이고, 수입유발액이 가장 작은(국내 환류가 큰) 사업은 '+bi.name+'입니다. 승수는 투입계수가 고정된 선형 모형의 결과이며 공급 제약과 가격 변화는 반영하지 않습니다.'));
- o.replaceChildren(...out);reveal('pub-out');
+ out.push(csvBtn('결과 CSV 저장','public-investment.csv',()=>[['사업','예산(백만원)','생산유발','부가가치유발','임금유발','수입유발','1조원당 생산','1조원당 부가가치','1조원당 임금','1조원당 수입'],...rows.map(r=>[r.code+' '+r.name,r.amount,r.production,r.valueAdded,r.compensation===null?'':r.compensation,r.imports,r.per.production,r.per.valueAdded,r.per.compensation===null?'':r.per.compensation,r.per.imports])]));o.replaceChildren(...out);reveal('pub-out');
 }
 
 // ---------- 6. 공급망·수입대체 ----------
@@ -310,7 +310,7 @@ async function runPrice(){
   const w=document.createElement('div');w.style.cssText=WRAP;
   w.append(mkTable(['산업','가격 상승률(%)','1차 비용상승률(%)'].concat(hasSq?['가격 못 올리면 영업잉여 감소율(%)']:[]),r.rows.map(x=>[x.code+' '+x.name,f3(x.dp),f3(x.direct)].concat(hasSq?[x.squeeze===null?'-':f1(x.squeeze)]:[]))));
   const mx=Math.max(...r.rows.map(x=>x.dp),0.0001);
-  $('pr-out').replaceChildren(d,text('h3','가격이 가장 크게 오르는 산업 (상위 15개)'),...r.rows.map(x=>barRow(x.code+' '+x.name,x.dp,mx,'%')),text('h3','상세'),w,
+  $('pr-out').replaceChildren(d,csvBtn('결과 CSV 저장','price-shock.csv',()=>[['산업','가격 상승률(%)','1차 비용상승률(%)','영업잉여 감소율(%)'],...r.rows.map(x=>[x.code+' '+x.name,x.dp,x.direct,x.squeeze===null?'':x.squeeze])]),text('h3','가격이 가장 크게 오르는 산업 (상위 15개)'),...r.rows.map(x=>barRow(x.code+' '+x.name,x.dp,mx,'%')),text('h3','상세'),w,
    text('p','해석: 1차 비용상승률은 충격이 처음 닿는 직접 비용 증가분이고, 가격 상승률은 하류로 전가가 끝난 뒤의 값입니다. 마지막 열은 해당 산업이 가격을 올리지 못할 때 1차 비용 증가가 영업잉여(이윤)를 몇 % 줄이는지의 근사입니다. 값이 큰 산업은 요금·원자재 충격에 수익성이 취약합니다.'));
   $('pr-status').textContent=what+' 시나리오 결과입니다.';reveal('pr-out');
  }catch(e){$('pr-status').textContent='계산 실패: '+e.message;}finally{$('pr-run').disabled=false;}
@@ -398,12 +398,82 @@ function renderScore(){
 }
 $('sc-form').onsubmit=e=>{e.preventDefault();renderScore();};
 
-showTab('linkage');
+// ---------- 11. 공기업 프로필 ----------
+function saveCSV(name,rows){const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function csvBtn(label,name,getRows){const b=text('button',label);b.type='button';b.onclick=()=>saveCSV(name,getRows());return b;}
+const PUBCO=[
+ {name:'한국전력공사',kw:['전력'],note:'요금 조정, 송배전 설비 투자, 연료 조달'},
+ {name:'한국가스공사',kw:['가스'],note:'천연가스 도입(수입)과 공급, 요금'},
+ {name:'한국수자원공사',kw:['수도'],note:'수도·환경 인프라 투자와 요금'},
+ {name:'LH 한국토지주택공사',kw:['건설','부동산'],note:'주택·택지 개발 투자'},
+ {name:'한국도로공사',kw:['건설','운송'],note:'도로 건설·운영'},
+ {name:'한국철도공사',kw:['운송'],note:'철도 운송 서비스'},
+ {name:'한국석유공사·한국광해광업공단',kw:['석유','광산','원유'],note:'에너지·광물 자원 확보'},
+ {name:'국민건강보험공단',kw:['보건'],note:'보건·의료 지출(정부소비)'}
+];
+const coSec=mkSection('company',`
+<h2>11. 공기업 프로필 — 기관별 한눈에 보기</h2>
+<p>관심 있는 공기업을 고르면 그 기관의 사업과 가까운 산업을 찾아, 앞의 분석 결과를 <b>한 장의 프로필</b>로 모아 보여 줍니다(연쇄효과, 수요 구조, 가상 제거 손실, 예산 1조원당 효과, 요금 10% 인상 시 물가). 기관이 곧 하나의 산업은 아니므로 연결은 <b>근사</b>이며, 후보 산업 버튼으로 바꿔 볼 수 있습니다.</p>
+<div id="co-chips">기관 선택: </div>
+<div id="co-cands" style="margin:8px 0"></div>
+<form id="co-form" novalidate>직접 산업 선택 ${pickerHTML('co')} <button id="co-run" type="submit" disabled>프로필 보기</button></form>
+<p id="co-status">분류를 불러오면 사용할 수 있습니다.</p>
+<div id="co-out"></div>`,scSec);
+wirePicker('co',null);
+function coMatches(kws){const seen=new Set(),out=[];for(const k of kws)for(const s of sectors)if(s.name.includes(k)&&!seen.has(s.code)){seen.add(s.code);out.push(s);}return out.slice(0,8);}
+function showTabFor(id,fn){showTab(id);if(fn)fn();reveal(id);}
+async function runProfile(code,label){
+ const r=linkRows.find(x=>x.code===code),d=demAll.find(x=>x.code===code);
+ if(!r){$('co-status').textContent='연쇄효과 자료가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.';return;}
+ $('co-status').textContent='프로필 계산 중…';
+ let ev=null,pr=null;
+ try{ev=(await call('evaluate',[{code,name:r.name,amount:1000000}])).rows[0];pr=await call('price',{mode:'domestic',code,pct:10});}
+ catch(e){$('co-status').textContent='일부 계산 실패: '+e.message;}
+ const n=linkRows.length,rk=k=>[...linkRows].sort((a,b)=>(b[k]===null?-1e18:b[k])-(a[k]===null?-1e18:a[k])).findIndex(x=>x.code===code)+1;
+ const jo=v=>f3(v/1e6),tn=r.type.split(' (')[0];
+ const cards=document.createElement('div');cards.style.cssText=CARDS;
+ cards.append(cardEl('연쇄효과 유형',tn,'영향력 '+f3(r.influence)+' ('+rk('influence')+'위) · 감응도 '+f3(r.sensitivity)+' ('+rk('sensitivity')+'위)'));
+ cards.append(cardEl('직접 수입의존도',f1(r.importRatio*100),'% ('+n+'개 중 '+rk('importRatio')+'위)'));
+ if(d)cards.append(cardEl('공공수요 비중',f1(d.pub),'% (수출 '+f1(d.sh['9140'])+'%, '+d.type+')'));
+ if(r.extOutput!==null&&r.extOutput!==undefined)cards.append(cardEl('제거 시 총산출 손실',f3(r.extOutput),'% ('+rk('extOutput')+'위)'));
+ if(ev)cards.append(cardEl('예산 1조원당 부가가치',jo(ev.per.valueAdded),'조원 (임금 '+(ev.per.compensation===null?'-':jo(ev.per.compensation))+' · 수입 누출 '+jo(ev.per.imports)+')'));
+ if(pr&&pr.index!==null)cards.append(cardEl('가격 10% 인상 시 물가',f3(pr.index),'% (국내 최종수요)'));
+ const L=[];
+ L.push(label+'과 가까운 산업으로 '+r.code+' '+r.name+'을 보았다(근사).');
+ L.push('연쇄효과: 영향력계수 '+f3(r.influence)+'('+rk('influence')+'위), 감응도계수 '+f3(r.sensitivity)+'('+rk('sensitivity')+'위)로 "'+tn+'" 유형이다.');
+ if(d)L.push('수요 구조: 공공수요(정부소비+정부투자) 비중 '+f1(d.pub)+'%, 수출 비중 '+f1(d.sh['9140'])+'%, 주도 수요는 '+d.type.replace(' 주도','')+'이다.');
+ L.push('수입 의존: 직접 수입의존도 '+f1(r.importRatio*100)+'%로 '+n+'개 중 '+rk('importRatio')+'위다.');
+ if(ev)L.push('예산 1조원당 부가가치 '+jo(ev.per.valueAdded)+'조원, 임금 '+(ev.per.compensation===null?'-':jo(ev.per.compensation))+'조원, 수입 누출 '+jo(ev.per.imports)+'조원이다.');
+ if(pr&&pr.index!==null)L.push('이 산업의 가격이 10% 오르면 국내 최종수요 물가는 약 '+f3(pr.index)+'% 오른다(비용 전액 전가 가정).');
+ const ul=document.createElement('ul');L.forEach(t=>ul.append(text('li',t)));
+ const acts=document.createElement('div');acts.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:10px 0';
+ const act=(lab,fn)=>{const b=text('button',lab);b.type='button';b.onclick=fn;acts.append(b);};
+ act('5번에 1조원 사업으로 추가',()=>{pubBasket.push({code,name:r.name,amount:1000000});pubRes=null;$('pub-out').replaceChildren();renderPubList();showTabFor('public');});
+ act('8번 요금 10% 인상 보기',()=>{$('pr-mode').value='domestic';$('pr-search').value='';pickers.pr();$('pr-sector').value=code;$('pr-pct').value=10;showTab('price');runPrice();});
+ act('9번 제거 영향 보기',()=>{extSel=code;renderExtRank();loadExtraction(code);showTabFor('extract');});
+ act('10번 스코어카드',()=>{$('sc-a-search').value='';pickers['sc-a']();$('sc-a-sector').value=code;showTab('scorecard');renderScore();});
+ const sum=label+' 프로필 ('+DATASETS[currentKey].label+' 기준)\n'+L.map(t=>'- '+t).join('\n');
+ const cp=text('button','요약 텍스트 복사');cp.type='button';
+ cp.onclick=async()=>{try{await navigator.clipboard.writeText(sum);cp.textContent='복사됨';}catch(e){const ta=document.createElement('textarea');ta.value=sum;ta.readOnly=true;ta.style.cssText='width:100%;height:9em';$('co-out').append(ta);ta.select();cp.textContent='아래 글상자에서 복사하세요';}};
+ acts.append(cp);
+ $('co-out').replaceChildren(text('h3',label+' · '+r.code+' '+r.name),cards,ul,text('p','아래 버튼으로 이 산업을 다른 분석에 바로 넣어 볼 수 있습니다.'),acts,text('p','한계: 기관의 모든 사업이 이 산업 하나에 해당하는 것은 아니며, 모든 수치는 현재 불러온 분류('+DATASETS[currentKey].label+')의 산업 단위 추정입니다.'));
+ $('co-status').textContent=label+' 프로필입니다.';reveal('co-out');
+}
+function pickInstitution(c){
+ const m=coMatches(c.kw);
+ if(!m.length){$('co-status').textContent='"'+c.kw.join(', ')+'"가 들어간 산업이 이 분류에 없습니다. 직접 산업을 선택하세요.';$('co-cands').replaceChildren();return;}
+ $('co-cands').replaceChildren(text('span','후보 산업(클릭해 바꾸기): '),...m.map(s=>{const b=text('button',s.code+' '+s.name);b.type='button';b.onclick=()=>runProfile(s.code,c.name);return b;}));
+ runProfile(m[0].code,c.name);
+}
+for(const c of PUBCO){const b=text('button',c.name);b.type='button';b.title=c.note;b.onclick=()=>{if(!linkRows.length){$('co-status').textContent='먼저 위에서 분류를 불러오세요.';return;}pickInstitution(c);};$('co-chips').append(b,' ');}
+$('co-form').onsubmit=e=>{e.preventDefault();const code=$('co-sector').value;if(!code)return;runProfile(code,secName(code)+' 부문');};
+
+showTab('company');
 // ---------- 분류를 불러온 뒤 새 페이지 활성화 ----------
 function initAnalysis(){
  pubBasket=[];pubRes=null;renderPubList();$('pub-out').replaceChildren();$('sup-out').replaceChildren();$('path-out').replaceChildren();
- for(const p of ['pub','sup','path','pr','sc-a','sc-b'])enablePicker(p);$('pr-out').replaceChildren();$('ext-out').replaceChildren();$('ext-title').textContent='';$('sc-out').replaceChildren();
- for(const id of ['pub-amount','pub-add','pub-run','sup-ratio','sup-run','path-amount','path-run','pr-mode','pr-pct','pr-run','sc-run'])$(id).disabled=false;$('pr-status').textContent='시나리오를 고르거나 직접 입력하세요.';$('sc-status').textContent='산업을 고르고 스코어카드를 보세요.';
+ for(const p of ['pub','sup','path','pr','sc-a','sc-b','co'])enablePicker(p);$('co-out').replaceChildren();$('co-cands').replaceChildren();$('pr-out').replaceChildren();$('ext-out').replaceChildren();$('ext-title').textContent='';$('sc-out').replaceChildren();
+ for(const id of ['pub-amount','pub-add','pub-run','sup-ratio','sup-run','path-amount','path-run','pr-mode','pr-pct','pr-run','sc-run','co-run'])$(id).disabled=false;$('co-status').textContent='기관 버튼을 누르거나 산업을 직접 고르세요.';$('pr-status').textContent='시나리오를 고르거나 직접 입력하세요.';$('sc-status').textContent='산업을 고르고 스코어카드를 보세요.';
  $('sup-status').textContent='산업과 대체 비율을 정하고 계산하세요.';$('path-status').textContent='산업과 수요 증가액을 정하고 계산하세요.';
 }
 
