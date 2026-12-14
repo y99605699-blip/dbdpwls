@@ -1,4 +1,4 @@
-const BUILD='2026-11-27-r2';
+const BUILD='2026-11-27-r3';
 const $=id=>document.getElementById(id);
 const fmt=x=>Number(x).toLocaleString('ko-KR',{maximumFractionDigits:3});
 let worker, nextId=0, requests=new Map(), sectors=[], rowChoices=[], cells=[], basket=[], result=null;
@@ -59,7 +59,7 @@ function cardEl(title,value,unit){const d=text('div',title);d.className='card';d
 const secName=c=>{const s=sectors.find(x=>x.code===c);return s?s.name:c;};
 const pickers={};
 function pickerHTML(p){return '<input id="'+p+'-search" type="search" placeholder="산업 검색" disabled> <select id="'+p+'-sector" disabled></select>';}
-function wirePicker(p,extra){const get=()=>{let e=typeof extra==='function'?extra():extra;if(e===true)e={value:'ALL',label:'전체 산업 (전 부문 일괄)'};return e||null;};const fill=()=>{const q=$(p+'-search').value.trim();options($(p+'-sector'),sectors.filter(s=>(s.code+' '+s.name).includes(q)));const e=get();if(e){const o=text('option',e.label);o.value=e.value;$(p+'-sector').prepend(o);$(p+'-sector').selectedIndex=0;}};pickers[p]=fill;$(p+'-search').oninput=fill;}
+function wirePicker(p,extra){const get=()=>{let e=typeof extra==='function'?extra():extra;if(e===true)e={value:'ALL',label:'전체 산업 (전 부문 일괄)'};if(!e)return [];return Array.isArray(e)?e:[e];};const fill=()=>{const q=$(p+'-search').value.trim();options($(p+'-sector'),sectors.filter(s=>(s.code+' '+s.name).includes(q)));const es=get();for(const e of [...es].reverse()){const o=text('option',e.label);o.value=e.value;$(p+'-sector').prepend(o);}if(es.length)$(p+'-sector').selectedIndex=0;};pickers[p]=fill;$(p+'-search').oninput=fill;}
 function enablePicker(p){$(p+'-search').value='';pickers[p]();$(p+'-search').disabled=false;$(p+'-sector').disabled=false;}
 
 // 분석 영역(탭) + 오류·버전 표시
@@ -143,7 +143,7 @@ const DEMLAB={'9111':'민간소비 주도','9112':'정부소비 주도','9121':'
 const itemName=it=>SHORT[it.code]||it.name||it.code;
 const demSec=mkSection('demand',`
 <h2>4. 최종수요 구조 분석 — 무엇이 이 산업을 먹여 살리는가</h2>
-<p>각 산업의 생산이 민간소비·정부소비·민간투자·정부투자·수출 중 무엇에 의해 유발되는지 보여 줍니다(원자료 '최종수요 항목별 생산유발액' 시트, 단위 백만원). 정부소비와 정부투자를 합친 <b>공공수요 비중</b>은 공공부문 지출에 대한 민감도를 가늠하는 지표입니다.</p>
+<p>각 산업의 생산이 민간소비·정부소비·민간투자·정부투자·수출 중 무엇에 의해 유발되는지 보여 줍니다(원자료 '최종수요 항목별 생산유발액' 시트, 단위 백만원). 정부소비와 정부투자를 합친 <b>공공수요 비중</b>은 공공부문 지출에 대한 민감도를 가늠하는 지표입니다. 다만 공기업의 투자는 정부투자가 아니라 민간(법인) 투자로 분류되어 있을 가능성이 있어, 철도·발전소 시설처럼 공기업이 주도하는 부문은 이 비중이 낮게 나올 수 있습니다.</p>
 <h3>전체 경제: 수요 항목별 유발 비중</h3>
 <p id="dem-insight"></p>
 <div id="dem-eco" style="${WRAP}"></div>
@@ -284,6 +284,14 @@ $('path-form').onsubmit=async e=>{
  }catch(err){$('path-status').textContent='계산 실패: '+err.message;}finally{$('path-run').disabled=false;}
 };
 
+// ---------- 부문 묶음 (발전 부문 합산, 에너지 원료) ----------
+const GROUPDEF={
+ power:{label:'전기요금: 발전 부문 합산',kws:[['수력','화력','원자력','자가발전','신에너지','재생에너지'],['전력']]},
+ energy:{label:'에너지 원료(원유·LNG·석탄)',kws:[['무연탄','유연탄','원유','천연가스'],['광산품']]}
+};
+function groupCodes(key){for(const ks of GROUPDEF[key].kws){const m=sectors.filter(s=>ks.some(k=>s.name.includes(k)));if(m.length)return m.map(s=>s.code);}return [];}
+function groupOpt(key){const c=groupCodes(key);return c.length?{value:'GROUP:'+c.join(','),label:GROUPDEF[key].label+' ('+c.length+'개 부문)'}:null;}
+function groupLabel(v){for(const k of Object.keys(GROUPDEF)){const o=groupOpt(k);if(o&&o.value===v)return GROUPDEF[k].label;}return '선택한 부문 묶음';}
 // ---------- 8. 요금·원자재 가격 파급 ----------
 const priceSec=mkSection('price',`
 <h2>8. 요금·원자재 가격 파급 시뮬레이터</h2>
@@ -295,7 +303,7 @@ const priceSec=mkSection('price',`
 </form>
 <p id="pr-status">분류를 불러오면 사용할 수 있습니다.</p>
 <div id="pr-out"></div>`,pathSec);
-wirePicker('pr',()=>$('pr-mode').value==='import');
+wirePicker('pr',()=>{const o=$('pr-mode').value==='import'?[{value:'ALL',label:'전체 산업 (전 부문 일괄)'},groupOpt('energy')]:[groupOpt('power')];return o.filter(Boolean);});
 $('pr-mode').onchange=()=>pickers.pr();
 async function runPrice(){
  const mode=$('pr-mode').value,code=$('pr-sector').value,pct=Number($('pr-pct').value);
@@ -303,7 +311,7 @@ async function runPrice(){
  $('pr-run').disabled=true;$('pr-status').textContent='계산 중…';
  try{
   const r=await call('price',{mode,code,pct});
-  const what=mode==='domestic'?secName(code)+' 가격 '+r.pct+'% 인상':(code==='ALL'?'모든 수입재':secName(code)+' 수입가')+' '+r.pct+'% 상승';
+  const nmv=code.startsWith('GROUP:')?groupLabel(code):(code==='ALL'?'모든 수입재':secName(code));const what=mode==='domestic'?nmv+' 가격 '+r.pct+'% 인상':nmv+(code==='ALL'?'':' 수입가')+' '+r.pct+'% 상승';
   const d=document.createElement('div');d.style.cssText=CARDS;
   d.append(cardEl('국내 최종수요 물가 상승',r.index===null?'-':f3(r.index),'%'),cardEl('산업 평균 가격(비용) 상승',f3(r.mean),'%'),cardEl('가장 큰 산업 상승',f3(r.max),'%'));
   const hasSq=r.rows.some(x=>x.squeeze!==null);
@@ -316,9 +324,13 @@ async function runPrice(){
  }catch(e){$('pr-status').textContent='계산 실패: '+e.message;}finally{$('pr-run').disabled=false;}
 }
 $('pr-form').onsubmit=e=>{e.preventDefault();runPrice();};
-for(const [lab,mode,kw,pct] of [['전기요금 +10%','domestic','전력',10],['도시가스 +10%','domestic','가스',10],['수도요금 +10%','domestic','수도',10],['원유·광산품 수입가 +20%','import','광산',20],['환율 +10% (모든 수입재)','import','ALL',10]]){
+for(const [lab,mode,kw,pct] of [['전기요금 +10%','domestic','GROUP:power',10],['도시가스 +10%','domestic','도시가스|가스',10],['수도요금 +10%','domestic','수도',10],['에너지 원료 수입가 +20%','import','GROUP:energy',20],['환율 +10% (모든 수입재)','import','ALL',10]]){
  const b=text('button',lab);b.type='button';
- b.onclick=()=>{$('pr-mode').value=mode;$('pr-search').value='';pickers.pr();if(kw==='ALL'){$('pr-sector').value='ALL';}else{const s=sectors.find(x=>x.name.includes(kw))||(kw==='광산'?sectors.find(x=>x.name.includes('원유')):null);if(!s){$('pr-status').textContent='"'+kw+'"가 들어간 산업이 이 분류에 없습니다. 직접 검색하세요.';return;}$('pr-sector').value=s.code;}$('pr-pct').value=pct;runPrice();};
+ b.onclick=()=>{$('pr-mode').value=mode;$('pr-search').value='';pickers.pr();
+  if(kw==='ALL'){$('pr-sector').value='ALL';}
+  else if(kw.startsWith('GROUP:')){const o=groupOpt(kw.slice(6));if(!o){$('pr-status').textContent='이 분류에서는 해당 부문 묶음을 찾지 못했습니다. 산업을 직접 선택하세요.';return;}$('pr-sector').value=o.value;}
+  else{const ks=kw.split('|');let s=null;for(const k of ks){s=sectors.find(x=>x.name===k)||sectors.find(x=>x.name.includes(k));if(s)break;}if(!s){$('pr-status').textContent='"'+ks[0]+'"가 들어간 산업이 이 분류에 없습니다. 직접 검색하세요.';return;}$('pr-sector').value=s.code;}
+  $('pr-pct').value=pct;runPrice();};
  $('pr-chips').append(b,' ');
 }
 
@@ -402,14 +414,14 @@ $('sc-form').onsubmit=e=>{e.preventDefault();renderScore();};
 function saveCSV(name,rows){const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function csvBtn(label,name,getRows){const b=text('button',label);b.type='button';b.onclick=()=>saveCSV(name,getRows());return b;}
 const PUBCO=[
- {name:'한국전력공사',kw:['전력'],note:'요금 조정, 송배전 설비 투자, 연료 조달'},
- {name:'한국가스공사',kw:['가스'],note:'천연가스 도입(수입)과 공급, 요금'},
- {name:'한국수자원공사',kw:['수도'],note:'수도·환경 인프라 투자와 요금'},
- {name:'LH 한국토지주택공사',kw:['건설','부동산'],note:'주택·택지 개발 투자'},
- {name:'한국도로공사',kw:['건설','운송'],note:'도로 건설·운영'},
- {name:'한국철도공사',kw:['운송'],note:'철도 운송 서비스'},
- {name:'한국석유공사·한국광해광업공단',kw:['석유','광산','원유'],note:'에너지·광물 자원 확보'},
- {name:'국민건강보험공단',kw:['보건'],note:'보건·의료 지출(정부소비)'}
+ {name:'한국전력공사',kw:['화력','원자력','수력','재생에너지','신에너지','자가발전','전력'],note:'요금 조정, 송배전 설비 투자, 연료 조달'},
+ {name:'한국가스공사',kw:['도시가스','천연가스','가스'],note:'천연가스 도입(수입)과 공급, 요금'},
+ {name:'한국수자원공사',kw:['수도','상하수도시설','하천사방'],note:'수도·환경 인프라 투자와 요금'},
+ {name:'LH 한국토지주택공사',kw:['주거용 건물','비주거용 건물','부동산 개발','건설'],note:'주택·택지 개발 투자'},
+ {name:'한국도로공사',kw:['도로시설','도시토목','건설'],note:'도로 건설·운영'},
+ {name:'한국철도공사',kw:['철도운송서비스','철도시설','운송서비스','운송'],note:'철도 운송 서비스·시설'},
+ {name:'한국석유공사·한국광해광업공단',kw:['원유','천연가스','유연탄','무연탄','광산품','석유'],note:'에너지·광물 자원 확보'},
+ {name:'국민건강보험공단',kw:['의료 및 보건(국공립)','사회보험','보건'],note:'보건·의료 지출(정부소비)'}
 ];
 const coSec=mkSection('company',`
 <h2>11. 공기업 프로필 — 기관별 한눈에 보기</h2>
@@ -456,7 +468,7 @@ async function runProfile(code,label){
  const cp=text('button','요약 텍스트 복사');cp.type='button';
  cp.onclick=async()=>{try{await navigator.clipboard.writeText(sum);cp.textContent='복사됨';}catch(e){const ta=document.createElement('textarea');ta.value=sum;ta.readOnly=true;ta.style.cssText='width:100%;height:9em';$('co-out').append(ta);ta.select();cp.textContent='아래 글상자에서 복사하세요';}};
  acts.append(cp);
- $('co-out').replaceChildren(text('h3',label+' · '+r.code+' '+r.name),cards,ul,text('p','아래 버튼으로 이 산업을 다른 분석에 바로 넣어 볼 수 있습니다.'),acts,text('p','한계: 기관의 모든 사업이 이 산업 하나에 해당하는 것은 아니며, 모든 수치는 현재 불러온 분류('+DATASETS[currentKey].label+')의 산업 단위 추정입니다.'));
+ $('co-out').replaceChildren(text('h3',label+' · '+r.code+' '+r.name),cards,ul,text('p','아래 버튼으로 이 산업을 다른 분석에 바로 넣어 볼 수 있습니다.'),acts,text('p','한계: 기관의 모든 사업이 이 산업 하나에 해당하는 것은 아니며, 공기업 투자는 정부투자가 아니라 민간(법인) 투자로 분류되어 공공수요 비중이 낮게 나올 수 있고, 모든 수치는 현재 불러온 분류('+DATASETS[currentKey].label+')의 산업 단위 추정입니다.'));
  $('co-status').textContent=label+' 프로필입니다.';reveal('co-out');
 }
 function pickInstitution(c){
