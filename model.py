@@ -1,4 +1,4 @@
-BUILD = '2026-11-27-r2'
+BUILD = '2026-11-27-r3'
 import json, io
 import numpy as np
 import openpyxl
@@ -293,29 +293,55 @@ def evaluate(payload):
     return emit({'rows': out})
 
 
+def _group(v):
+    """'GROUP:c1,c2,...' 형태면 부문 코드 목록을 돌려준다(여러 부문의 가격을 함께 바꿀 때)."""
+    if isinstance(v, str) and v.startswith('GROUP:'):
+        cs = [c for c in v[6:].split(',') if c]
+        for c in cs:
+            if c not in codes:
+                raise ValueError('알 수 없는 부문 코드: ' + c)
+        return cs
+    return None
+
 def price_shock(payload):
     """가격 파급(Leontief 가격 모형, 완전 전가 가정).
-    domestic: 산업 k의 가격이 a만큼 오를 때 dp_j = a * L[k,j] / L[k,k]
-    import  : 수입재 i의 가격이 d_i 오를 때 비용상승 c_j = sum_i Am[i,j] d_i,  dp = L^T c"""
+    domestic: 부문 k(또는 부문 묶음 K)의 가격이 a만큼 오를 때, 다른 부문 j의 가격 변화
+              dp_j = sum_i a_ij dp_i (K의 가격은 외생적으로 고정)
+    import  : 수입재 i(또는 묶음/전체)의 가격이 d_i 오를 때 비용상승 c_j = sum_i Am[i,j] d_i,  dp = L^T c"""
     p = json.loads(payload); a = float(p['pct']) / 100.0
     if not np.isfinite(a) or a <= 0:
         raise ValueError('양의 상승률을 입력하세요.')
     n = len(codes)
+    grp = _group(p['code'])
     if p['mode'] == 'domestic':
         if p['code'] == 'ALL':
             raise ValueError('국내 가격 인상은 특정 산업을 선택하세요.')
-        k = codes.index(p['code'])
-        dp = a * L[k, :] / L[k, k]
-        direct = a * AD[k, :].copy(); direct[k] = 0.0    # 1차 비용상승(타 산업이 투입하는 k 비용 증가)
+        K = [codes.index(c) for c in grp] if grp is not None else [codes.index(p['code'])]
+        if len(K) == 1:
+            k = K[0]
+            dp = a * L[k, :] / L[k, k]
+        else:
+            rest = [i for i in range(n) if i not in K]
+            Mx = np.eye(len(rest)) - AD[np.ix_(rest, rest)].T
+            rhs = a * AD[np.ix_(K, rest)].sum(axis=0)
+            dp = np.zeros(n); dp[K] = a
+            dp[rest] = np.linalg.solve(Mx, rhs)
+        direct = a * AD[K, :].sum(axis=0); direct[K] = 0.0   # 1차 비용상승
     else:
-        delta = np.full(n, a) if p['code'] == 'ALL' else np.where(np.arange(n) == codes.index(p['code']), a, 0.0)
+        if p['code'] == 'ALL':
+            delta = np.full(n, a)
+        elif grp is not None:
+            delta = np.zeros(n); delta[[codes.index(c) for c in grp]] = a
+        else:
+            delta = np.where(np.arange(n) == codes.index(p['code']), a, 0.0)
         c = (AM * delta[:, None]).sum(axis=0)
         dp = L.T @ c
         direct = c
     idx_all = np.argsort(-dp)
     surplus = income['surplus'] if income is not None else None
+    skip = set(K) if p['mode'] == 'domestic' else set()   # 외생적으로 가격이 정해진 부문은 목록에서 제외
     rows = []
-    for i in idx_all[:15]:
+    for i in [j for j in idx_all if j not in skip][:15]:
         sq = None
         if surplus is not None and surplus[i] > 1e-12:
             sq = float(direct[i] / surplus[i] * 100)
